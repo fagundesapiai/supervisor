@@ -5,7 +5,8 @@
 <meta name="claude:search" content="Leitor de partituras em PDF para tocar ao vivo. A pessoa adiciona seus PDFs, ordena o repertório e lê em tela cheia na horizontal; um toque avança a página e, no fim da música, abre a próxima. Visual vinho com pauta musical desenhada. Também: sheet music reader, setlist, virador de páginas.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Young+Serif&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#1b0a10);--ink:light-dark(#2a0c16,#f8e9ec);--soft:light-dark(#7b5560,#c9a4ae);--line:light-dark(#ead7dc,#472430);--wine:light-dark(#7a1233,#5a0c25);--act:light-dark(#7a1233,#ffc2cf);--on:light-dark(#fff,#3a0717)}
+:root{--bg:#fff;--ink:#2a0c16;--soft:#7b5560;--line:#ead7dc;--wine:#7a1233;--act:#7a1233;--on:#fff}
+@supports(color:light-dark(#000,#fff)){:root{color-scheme:light dark;--bg:light-dark(#fff,#1b0a10);--ink:light-dark(#2a0c16,#f8e9ec);--soft:light-dark(#7b5560,#c9a4ae);--line:light-dark(#ead7dc,#472430);--wine:light-dark(#7a1233,#5a0c25);--act:light-dark(#7a1233,#ffc2cf);--on:light-dark(#fff,#3a0717)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -100,19 +101,22 @@ function draw(){
   }));
 }
 const say=t=>{$('msg').textContent=t||(songs.length?'Toque em uma música para abrir.':'Escolha os PDFs das suas músicas para montar o repertório.')};
-async function addFiles(files){
-  const bad=[];let temp=false;
+async function addFiles(files){ // devolve as músicas adicionadas (ou as que já estavam na lista)
+  const bad=[],got=[];let temp=false;
   for(const f of [...files].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{numeric:true}))){
+    const name=f.name.replace(/\.pdf$/i,''),old=songs.find(s=>s.name===name&&s.size===f.size);
+    if(old){got.push(old);continue}
     say('Abrindo '+f.name+'…');
     try{
       const data=await f.arrayBuffer(),pdf=await openPdf(data.slice(0));
-      const s={id:Date.now().toString(36)+Math.random().toString(36).slice(2),name:f.name.replace(/\.pdf$/i,''),pages:pdf.numPages};
+      const s={id:Date.now().toString(36)+Math.random().toString(36).slice(2),name,size:f.size,pages:pdf.numPages};
       pdf.destroy();
       try{if(!db)throw 0;await req(store('readwrite').put({...s,data}))}catch(e){mem.set(s.id,data);temp=true}
-      songs.push(s);order();draw();
+      songs.push(s);got.push(s);order();draw();
     }catch(e){bad.push(f.name+(e?.name==='PasswordException'?' (protegido por senha)':''))}
   }
   say(bad.length?'Não consegui abrir: '+bad.join(', '):temp?'Sem espaço para guardar neste aparelho: os PDFs somem ao fechar a página.':'');
+  return got;
 }
 $('add').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const f=[...e.target.files];e.target.value='';if(f.length)await addFiles(f)};
@@ -120,7 +124,7 @@ document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault();if($('reader').hidden)addFiles([...e.dataTransfer.files].filter(f=>/\.pdf$/i.test(f.name)))});
 
 // ---------- leitura ----------
-let mode=load('modo')||'one',cur=null,rot=null,W=0,H=0,q=Promise.resolve(),lock=null;
+let mode=load('modo')||'wide',cur=null,rot=null,W=0,H=0,q=Promise.resolve(),lock=null;
 const docs=new Map(),cache=new Map();
 for(const r of document.querySelectorAll('[name=mode]')){r.checked=r.value===mode;r.onchange=()=>{mode=r.value;save('modo',mode)}}
 
@@ -211,12 +215,14 @@ let tt;const toast=t=>{$('toast').textContent=t;$('toast').classList.add('on');c
 async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
 function start(i){
   $('reader').hidden=false;$('lib').inert=true;document.body.style.overflow='hidden';cur=null;$('pages').replaceChildren();$('num').textContent='';
-  try{document.documentElement.requestFullscreen?.()?.catch(()=>{})}catch(e){}
+  if(window.App)App.leitura(true);
+  else try{document.documentElement.requestFullscreen?.()?.catch(()=>{})}catch(e){}
   awake();layout();toast('Abrindo…');
   run(()=>show(i,0));
 }
 function stop(){
   $('reader').hidden=true;$('lib').inert=false;document.body.style.overflow='';cur=null;
+  if(window.App)App.leitura(false);
   if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
   lock?.release().catch(()=>{});lock=null;
 }
@@ -251,11 +257,28 @@ addEventListener('keydown',e=>{
   if(!lib){$('msg').textContent='O leitor não carregou. Verifique a internet e recarregue a página.';$('add').disabled=true;return}
   await openDb();
   if(db)try{ // lê um por vez para não pesar na memória
-    await new Promise((ok,no)=>{const r=store().openCursor();r.onerror=()=>no(r.error);r.onsuccess=()=>{const c=r.result;if(!c)return ok();const{id,name,pages}=c.value;songs.push({id,name,pages});c.continue()}});
+    await new Promise((ok,no)=>{const r=store().openCursor();r.onerror=()=>no(r.error);r.onsuccess=()=>{const c=r.result;if(!c)return ok();const{id,name,size,pages}=c.value;songs.push({id,name,size,pages});c.continue()}});
   }catch(e){}
   let o=[];try{o=JSON.parse(load('ordem'))||[]}catch(e){}
   const at=s=>{const n=o.indexOf(s.id);return n<0?1e9:n};
   songs.sort((a,b)=>at(a)-at(b));draw();say('');
+  if(window.App){window.receber=receber;receber()}
 })();
+
+// ---------- aplicativo Android: PDFs vindos de "Abrir com" e botão voltar ----------
+let fila=Promise.resolve();
+function receber(){
+  fila=fila.then(async()=>{
+    const files=[];let x,falha=false;
+    while((x=App.proximo())){
+      const{url,nome}=JSON.parse(x);
+      try{const r=await fetch(url);if(!r.ok)throw 0;files.push(new File([await r.blob()],nome))}catch(e){falha=true}
+    }
+    const got=files.length?await addFiles(files):[];
+    if(got.length)start(songs.indexOf(got[0]));
+    else if(falha)say('Não consegui ler o PDF recebido.');
+  }).catch(()=>say('Não consegui abrir o PDF recebido.'));
+}
+window.voltar=()=>{if($('reader').hidden)return false;stop();return true};
 }
 </script></body></html>

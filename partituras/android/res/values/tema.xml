@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="vinho">#7a1233</color>
+  <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:statusBarColor">@color/vinho</item>
+    <item name="android:colorPrimaryDark">@color/vinho</item>
+  </style>
+</resources>
