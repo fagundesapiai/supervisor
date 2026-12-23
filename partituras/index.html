@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leitor de partituras</title>
+<meta name="claude:search" content="Leitor de partituras em PDF para tocar ao vivo. A pessoa adiciona seus PDFs, ordena o repertório e lê em tela cheia na horizontal; um toque avança a página e, no fim da música, abre a próxima. Visual vinho com pauta musical desenhada. Também: sheet music reader, setlist, virador de páginas.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Young+Serif&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b0a10);--ink:light-dark(#2a0c16,#f8e9ec);--soft:light-dark(#7b5560,#c9a4ae);--line:light-dark(#ead7dc,#472430);--wine:light-dark(#7a1233,#5a0c25);--act:light-dark(#7a1233,#ffc2cf);--on:light-dark(#fff,#3a0717)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--wine);color:#fff;overflow:hidden}
+.in{max-width:900px;margin:auto;padding:28px max(5vw,16px)}
+header .in{padding-bottom:0}
+h1{font:400 clamp(32px,6vw,48px)/1.05 "Young Serif",Georgia,serif;margin:0 0 10px;text-wrap:balance}
+header p{margin:0;max-width:52ch}
+header svg{display:block;width:100%;height:150px;margin-top:12px}
+button{font:600 16px Figtree,system-ui,sans-serif;min-height:44px;min-width:44px;border-radius:8px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.3;cursor:default}
+:focus-visible{outline:3px solid #ff7d9a;outline-offset:2px}
+.main{background:var(--act);color:var(--on);border:0;padding:0 22px;min-height:52px}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+fieldset{border:0;padding:0;margin:28px 0 0}legend{font-weight:600;padding:0;margin-bottom:8px}
+fieldset label{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+fieldset input{width:20px;height:20px;accent-color:var(--act);flex:none}
+ol{list-style:none;margin:22px 0 0;padding:0}
+li{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+li .open{flex:1;text-align:left;border:0;padding:6px 0;overflow-wrap:anywhere}
+li small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+#msg{min-height:24px;margin:14px 0 0}
+.tip{color:var(--soft);margin:24px 0 0;max-width:65ch}
+#reader{position:fixed;inset:0;background:#fff;z-index:9;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;background:#fff}
+#pages{position:absolute;inset:0}
+#pages canvas{position:absolute;display:block}
+#bar{position:absolute;right:8px;top:8px;display:flex;gap:6px}
+#bar button{background:rgba(255,255,255,.8);color:#5a0c25;border-color:#d9bcc4;opacity:.65}
+#bar svg{width:22px;height:22px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#toast{position:absolute;left:50%;top:8px;transform:translateX(-50%);background:#5a0c25;color:#fff;padding:8px 16px;border-radius:8px;max-width:80%;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+#num{position:absolute;left:10px;bottom:8px;font-size:13px;color:#7b5560;background:rgba(255,255,255,.8);padding:0 6px;border-radius:4px;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style></head><body>
+<div id="lib">
+<header><div class="in"><h1>Leitor de partituras</h1><p>Abra seus PDFs na horizontal. Um toque vira a página e, no fim da música, já entra a próxima.</p></div>
+<svg viewBox="0 0 900 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#e79bb0" stroke-width="1.5"><path d="M0 60C200 10 330 110 520 70S800 20 900 50M0 74C200 24 330 124 520 84S800 34 900 64M0 88C200 38 330 138 520 98S800 48 900 78M0 102C200 52 330 152 520 112S800 62 900 92M0 116C200 66 330 166 520 126S800 76 900 106"/></g><g id="notes" fill="#fff" stroke="#fff" stroke-width="3"></g></svg></header>
+<main class="in">
+<div class="row"><button class="main" id="add">Adicionar PDFs</button><button class="main" id="play" hidden>Tocar do início</button></div>
+<input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+<p id="msg" role="status">Carregando…</p>
+<ol id="list"></ol>
+<fieldset><legend>Como mostrar na tela</legend>
+<label><input type="radio" name="mode" id="m1" value="one">Uma página inteira por toque</label>
+<label><input type="radio" name="mode" id="m2" value="two">Duas páginas lado a lado</label>
+<label><input type="radio" name="mode" id="m3" value="wide">Ampliada na largura: cada toque desce um trecho da página</label></fieldset>
+<p class="tip">Durante a leitura: toque para avançar, deslize para a direita para voltar. Pedal Bluetooth e setas do teclado também funcionam. Os PDFs ficam guardados só neste aparelho, então mantenha os originais.</p>
+</main></div>
+<div id="reader" hidden><div id="stage"><div id="pages"></div><span id="num"></span>
+<div id="bar"><button id="back" aria-label="Voltar página"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button id="turn" aria-label="Girar a tela"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 3v5h-5"/></svg></button><button id="exit" aria-label="Fechar partitura"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div id="toast" role="status"></div></div></div>
+<script src="pdf.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+$('notes').innerHTML=[[90,72],[170,62],[270,84],[350,104],[450,92],[560,92],[650,64],[760,66],[840,60]].map(([x,y])=>`<ellipse cx="${x}" cy="${y}" rx="10" ry="7" transform="rotate(-20 ${x} ${y})"/><path d="M${x+9} ${y-3}v-44"/>`).join('');
+const lib=window.pdfjsLib;
+if(lib)lib.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.js',document.baseURI).href;
+
+// ---------- armazenamento no aparelho (IndexedDB, com memória como reserva) ----------
+const mem=new Map();let db=null,songs=[];
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=(m='readonly')=>db.transaction('songs',m).objectStore('songs');
+async function openDb(){
+  try{const r=indexedDB.open('partituras',1);r.onupgradeneeded=()=>r.result.createObjectStore('songs',{keyPath:'id'});db=await req(r)}catch(e){db=null}
+}
+const bytes=async id=>mem.has(id)?mem.get(id).slice(0):(await req(store().get(id))).data;
+const order=()=>save('ordem',JSON.stringify(songs.map(s=>s.id)));
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const load=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const openPdf=data=>lib.getDocument({data,isEvalSupported:false}).promise;
+
+// ---------- repertório ----------
+function draw(){
+  $('play').hidden=!songs.length;
+  $('list').replaceChildren(...songs.map((s,i)=>{
+    const li=document.createElement('li');
+    const b=(txt,label,fn,off)=>{const x=document.createElement('button');x.textContent=txt;x.ariaLabel=label;x.disabled=!!off;x.onclick=fn;li.append(x);return x};
+    const o=b(s.name,'Abrir '+s.name,()=>start(i));o.className='open';
+    const n=document.createElement('small');n.textContent=s.pages+(s.pages>1?' páginas':' página');o.append(n);
+    const swap=j=>{[songs[i],songs[j]]=[songs[j],songs[i]];order();draw()};
+    b('↑','Subir '+s.name,()=>swap(i-1),!i);
+    b('↓','Descer '+s.name,()=>swap(i+1),i===songs.length-1);
+    const d=b('✕','Remover '+s.name,async()=>{
+      if(d.textContent==='✕'){d.textContent='Remover?';setTimeout(()=>{d.textContent='✕'},3000);return}
+      mem.delete(s.id);if(db)try{await req(store('readwrite').delete(s.id))}catch(e){}
+      songs=songs.filter(x=>x!==s);order();draw();say('');
+    });
+    return li;
+  }));
+}
+const say=t=>{$('msg').textContent=t||(songs.length?'Toque em uma música para abrir.':'Escolha os PDFs das suas músicas para montar o repertório.')};
+async function addFiles(files){
+  const bad=[];let temp=false;
+  for(const f of [...files].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{numeric:true}))){
+    say('Abrindo '+f.name+'…');
+    try{
+      const data=await f.arrayBuffer(),pdf=await openPdf(data.slice(0));
+      const s={id:Date.now().toString(36)+Math.random().toString(36).slice(2),name:f.name.replace(/\.pdf$/i,''),pages:pdf.numPages};
+      pdf.destroy();
+      try{if(!db)throw 0;await req(store('readwrite').put({...s,data}))}catch(e){mem.set(s.id,data);temp=true}
+      songs.push(s);order();draw();
+    }catch(e){bad.push(f.name+(e?.name==='PasswordException'?' (protegido por senha)':''))}
+  }
+  say(bad.length?'Não consegui abrir: '+bad.join(', '):temp?'Sem espaço para guardar neste aparelho: os PDFs somem ao fechar a página.':'');
+}
+$('add').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=[...e.target.files];e.target.value='';if(f.length)await addFiles(f)};
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{e.preventDefault();if($('reader').hidden)addFiles([...e.dataTransfer.files].filter(f=>/\.pdf$/i.test(f.name)))});
+
+// ---------- leitura ----------
+let mode=load('modo')||'one',cur=null,rot=null,W=0,H=0,q=Promise.resolve(),lock=null;
+const docs=new Map(),cache=new Map();
+for(const r of document.querySelectorAll('[name=mode]')){r.checked=r.value===mode;r.onchange=()=>{mode=r.value;save('modo',mode)}}
+
+function layout(){ // sempre horizontal: em celular/tablet na vertical, a partitura é girada 90°
+  const w=innerWidth,h=innerHeight,r=rot??(h>w&&matchMedia('(pointer:coarse)').matches);
+  W=r?h:w;H=r?w:h;
+  Object.assign($('stage').style,{width:W+'px',height:H+'px',transform:r?`translateX(${w}px) rotate(90deg)`:'none'});
+  return r;
+}
+function doc(i){
+  const id=songs[i].id;
+  if(!docs.has(id)){const p=bytes(id).then(openPdf);p.catch(()=>docs.delete(id));docs.set(id,p)}
+  return docs.get(id);
+}
+function trimDocs(i){
+  const keep=[i-1,i,i+1].map(k=>songs[k]?.id);
+  for(const [id,p] of docs)if(!keep.includes(id)){docs.delete(id);p.then(d=>d.destroy(),()=>{})}
+}
+async function views(i){ // lista das telas de uma música
+  const d=await doc(i),out=[];
+  for(let p=1;p<=d.numPages;p++){
+    if(mode==='two'){out.push({ps:p<d.numPages?[p,p+1]:[p]});p++;continue}
+    if(mode==='wide'){
+      const v=(await d.getPage(p)).getViewport({scale:1}),full=v.height*W/v.width;
+      const n=Math.max(1,Math.ceil((full-H)/(H*.88)+1-.02));
+      for(let k=0;k<n;k++)out.push({ps:[p],y:n>1?(full-H)*k/(n-1):0,wide:full>H});
+      continue;
+    }
+    out.push({ps:[p]});
+  }
+  return out;
+}
+function canvas(i,p,boxW,wide){
+  const key=[songs[i].id,p,boxW,H,wide].join();
+  let c=cache.get(key);
+  if(c)cache.delete(key);
+  else{
+    c=(async()=>{
+      const pg=await(await doc(i)).getPage(p),v=pg.getViewport({scale:1});
+      const s=wide?boxW/v.width:Math.min(boxW/v.width,H/v.height),w=v.width*s,h=v.height*s;
+      const dpr=Math.min(Math.max(devicePixelRatio||1,1.5),3,Math.sqrt(8e6/(w*h)));
+      const el=document.createElement('canvas'),vp=pg.getViewport({scale:s*dpr});
+      el.width=Math.round(vp.width);el.height=Math.round(vp.height);
+      el.style.width=w+'px';el.style.height=h+'px';
+      await pg.render({canvasContext:el.getContext('2d'),viewport:vp}).promise;
+      return{el,w,h};
+    })();
+    c.catch(()=>cache.delete(key));
+  }
+  cache.set(key,c);return c;
+}
+function trimCache(){
+  for(const [k,p] of [...cache]){
+    if(cache.size<=6)break;
+    cache.delete(k);p.then(c=>{if(!c.el.isConnected)c.el.width=c.el.height=0},()=>{});
+  }
+}
+const cells=(i,v)=>{const b=v.ps.length>1?W/2:W;return Promise.all(v.ps.map(p=>canvas(i,p,b,!!v.wide)))};
+async function show(i,k){ // k<0 = última tela
+  const vs=await views(i);k=k<0?vs.length-1:Math.min(k,vs.length-1);
+  const v=vs[k],cs=await cells(i,v);
+  if($('reader').hidden)return;
+  const changed=!cur||cur.i!==i;cur={i,k,n:vs.length,p:v.ps[0]};
+  let x=(W-cs.reduce((a,c)=>a+c.w,0))/2;
+  for(const c of cs){c.el.style.left=x+'px';c.el.style.top=(v.wide?-v.y:(H-c.h)/2)+'px';x+=c.w}
+  $('pages').replaceChildren(...cs.map(c=>c.el));
+  $('num').textContent=v.ps.join('–')+' / '+songs[i].pages;
+  if(changed)toast(songs[i].name);
+  ahead(i,k,vs);
+}
+async function ahead(i,k,vs){ // deixa a próxima tela pronta para o toque ser imediato
+  try{
+    trimDocs(i);
+    if(k+1<vs.length)await cells(i,vs[k+1]);
+    else if(songs[i+1])await cells(i+1,(await views(i+1))[0]);
+    trimCache();
+  }catch(e){}
+}
+const run=f=>q=q.then(f).catch(()=>toast('Não consegui abrir esta página'));
+const go=d=>run(()=>{
+  if(!cur||$('reader').hidden)return;
+  const k=cur.k+d;
+  if(k>=0&&k<cur.n)return show(cur.i,k);
+  if(songs[cur.i+d])return show(cur.i+d,d>0?0:-1);
+  toast(d>0?'Fim do repertório':'Começo do repertório');
+});
+let tt;const toast=t=>{$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('on'),1500)};
+async function awake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+function start(i){
+  $('reader').hidden=false;$('lib').inert=true;document.body.style.overflow='hidden';cur=null;$('pages').replaceChildren();$('num').textContent='';
+  try{document.documentElement.requestFullscreen?.()?.catch(()=>{})}catch(e){}
+  awake();layout();toast('Abrindo…');
+  run(()=>show(i,0));
+}
+function stop(){
+  $('reader').hidden=true;$('lib').inert=false;document.body.style.overflow='';cur=null;
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  lock?.release().catch(()=>{});lock=null;
+}
+function relayout(){
+  if($('reader').hidden)return;
+  const p=cur?.p;layout();
+  run(async()=>{if(!cur)return;const i=cur.i;const k=(await views(i)).findIndex(v=>v.ps.includes(p));return show(i,Math.max(0,k))});
+}
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(relayout,150)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('reader').hidden)awake()});
+$('play').onclick=()=>start(0);$('exit').onclick=stop;$('back').onclick=()=>go(-1);
+$('turn').onclick=()=>{rot=!layout();relayout()};
+
+let down=null,last=0;
+$('reader').addEventListener('pointerdown',e=>{if(!e.isPrimary){down=null;return}if(!e.target.closest('button'))down={x:e.clientX,y:e.clientY}});
+$('reader').addEventListener('pointercancel',()=>{down=null});
+$('reader').addEventListener('pointerup',e=>{
+  if(!down||e.button>0)return;
+  const dx=e.clientX-down.x,dy=e.clientY-down.y,side=layout()?dy:dx;down=null;
+  if(e.timeStamp-last<250)return; // ignora toque duplo acidental
+  last=e.timeStamp;go(side>50?-1:1);
+});
+addEventListener('keydown',e=>{
+  if($('reader').hidden)return;
+  if(e.key==='Escape')return stop();
+  if((e.key===' '||e.key==='Enter')&&e.target.closest?.('#bar'))return;
+  const d=['ArrowRight','ArrowDown','PageDown',' ','Enter'].includes(e.key)?1:['ArrowLeft','ArrowUp','PageUp'].includes(e.key)?-1:0;
+  if(d){e.preventDefault();if(!e.repeat)go(d)}
+});
+
+(async()=>{
+  if(!lib){$('msg').textContent='O leitor não carregou. Verifique a internet e recarregue a página.';$('add').disabled=true;return}
+  await openDb();
+  if(db)try{ // lê um por vez para não pesar na memória
+    await new Promise((ok,no)=>{const r=store().openCursor();r.onerror=()=>no(r.error);r.onsuccess=()=>{const c=r.result;if(!c)return ok();const{id,name,pages}=c.value;songs.push({id,name,pages});c.continue()}});
+  }catch(e){}
+  let o=[];try{o=JSON.parse(load('ordem'))||[]}catch(e){}
+  const at=s=>{const n=o.indexOf(s.id);return n<0?1e9:n};
+  songs.sort((a,b)=>at(a)-at(b));draw();say('');
+})();
+}
+</script></body></html>
